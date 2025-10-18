@@ -64,16 +64,20 @@ async def nhap(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("❌ Phân loại chỉ được là 1, 2, 3 hoặc 4!")
         return
 
-    # Kiểm tra trùng tài khoản
+    # 🔍 Kiểm tra trùng link hoặc tài khoản
     if os.path.exists(FILE_NAME):
         wb = load_workbook(FILE_NAME)
         ws = wb.active
         for row in ws.iter_rows(min_row=2, values_only=True):
-            _, _, tk, _ = row
-            if tk == tai_khoan:
-                await update.message.reply_text(f"❌ Tài khoản '{tai_khoan}' đã tồn tại!")
+            _, link_old, tk_old, _ = row
+            if str(link_old).strip().lower() == link_fb.strip().lower():
+                await update.message.reply_text(f"❌ Link Facebook '{link_fb}' đã tồn tại trong danh sách!")
+                return
+            if str(tk_old).strip().lower() == tai_khoan.strip().lower():
+                await update.message.reply_text(f"❌ Tài khoản '{tai_khoan}' đã tồn tại trong danh sách!")
                 return
 
+    # ✅ Nếu không trùng thì lưu
     save_to_excel(link_fb, tai_khoan, phan_loai)
     loai_text = PHAN_LOAI_LABELS.get(phan_loai, "Không xác định")
     await update.message.reply_text(f"✅ Đã lưu: {tai_khoan} - {loai_text}")
