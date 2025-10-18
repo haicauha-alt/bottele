@@ -39,8 +39,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "📥 Nhập dữ liệu:\n"
         "/nhap <LinkFB> <TenTaiKhoan> <PhanLoai>\n"
         "Ví dụ: /nhap https://facebook.com/kunz hiha123 3\n\n"
-        "🔍 Xem theo phân loại:\n"
-        "/xem <SoPhanLoai> (1=Bào, 2=Tiềm năng, 3=Shark, 4=Tự chạy chỉ tiêu)\n\n"
+        "🔍 Xem dữ liệu:\n"
+        "/xem <TenTaiKhoan> hoặc /xem <SoPhanLoai>\n"
+        "(1=Bào, 2=Tiềm năng, 3=Shark, 4=Tự chạy chỉ tiêu)\n\n"
         "🗑 Xóa tài khoản:\n"
         "/xoa <TenTaiKhoan>"
     )
@@ -74,29 +75,21 @@ async def nhap(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 return
 
     save_to_excel(link_fb, tai_khoan, phan_loai)
-
     loai_text = PHAN_LOAI_LABELS.get(phan_loai, "Không xác định")
     await update.message.reply_text(f"✅ Đã lưu: {tai_khoan} - {loai_text}")
 
-# /xem (xem theo số phân loại)
+# /xem (theo tên tài khoản hoặc phân loại)
 async def xem(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(context.args) < 1:
         await update.message.reply_text(
-            "❌ Vui lòng nhập số phân loại để xem.\n"
-            "Ví dụ: /xem 2\n\n"
-            "1 = Bào\n2 = Tiềm năng\n3 = Shark\n4 = Tự chạy chỉ tiêu"
+            "❌ Vui lòng nhập tài khoản hoặc số phân loại để xem.\n"
+            "Ví dụ:\n"
+            "/xem h123  → xem theo tài khoản\n"
+            "/xem 2     → xem theo phân loại 'Tiềm năng'"
         )
         return
 
-    try:
-        loai_xem = int(context.args[0])
-    except ValueError:
-        await update.message.reply_text("❌ Vui lòng nhập số phân loại (1, 2, 3 hoặc 4).")
-        return
-
-    if loai_xem not in [1, 2, 3, 4]:
-        await update.message.reply_text("❌ Phân loại chỉ hợp lệ: 1, 2, 3 hoặc 4.")
-        return
+    tu_khoa = context.args[0].upper()
 
     if not os.path.exists(FILE_NAME):
         await update.message.reply_text("❌ Chưa có dữ liệu nào trong ketqua.xlsx.")
@@ -105,18 +98,38 @@ async def xem(update: Update, context: ContextTypes.DEFAULT_TYPE):
     wb = load_workbook(FILE_NAME)
     ws = wb.active
 
-    danh_sach = []
-    for row in ws.iter_rows(min_row=2, values_only=True):
-        _, link, tk, loai = row
-        if loai == loai_xem:
-            danh_sach.append(f"- {tk} | {link}")
+    ket_qua = []
 
-    loai_text = PHAN_LOAI_LABELS.get(loai_xem, "Không xác định")
+    # Kiểm tra xem là số hay chữ
+    if tu_khoa.isdigit():
+        loai = int(tu_khoa)
+        if loai not in [1, 2, 3, 4]:
+            await update.message.reply_text("❌ Phân loại chỉ hợp lệ: 1, 2, 3 hoặc 4.")
+            return
 
-    if danh_sach:
-        msg = f"⭐ Danh sách loại {loai_text}:\n" + "\n".join(danh_sach)
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            _, link, tk, pl = row
+            if pl == loai:
+                ket_qua.append(f"- {tk} | {link}")
+
+        loai_text = PHAN_LOAI_LABELS.get(loai, "Không xác định")
+        if ket_qua:
+            msg = f"⭐ Danh sách loại {loai_text}:\n" + "\n".join(ket_qua)
+        else:
+            msg = f"❌ Không có tài khoản nào thuộc loại {loai_text}."
+
     else:
-        msg = f"❌ Không có tài khoản nào thuộc loại {loai_text}."
+        # Tìm theo tên tài khoản
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            _, link, tk, pl = row
+            if tu_khoa in str(tk).upper():
+                loai_text = PHAN_LOAI_LABELS.get(pl, "Không xác định")
+                ket_qua.append(f"- {tk} ({loai_text}) | {link}")
+
+        if ket_qua:
+            msg = f"🔍 Kết quả tìm theo '{tu_khoa}':\n" + "\n".join(ket_qua)
+        else:
+            msg = f"❌ Không tìm thấy tài khoản nào chứa '{tu_khoa}'."
 
     await update.message.reply_text(msg)
 
