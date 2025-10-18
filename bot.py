@@ -40,8 +40,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/nhap <LinkFB> <TenTaiKhoan> <PhanLoai>\n"
         "Ví dụ: /nhap https://facebook.com/kunz hiha123 3\n\n"
         "🔍 **Xem thông tin:**\n"
-        "/xem <TenTaiKhoan> → xem chi tiết 1 tài khoản\n"
-        "/xem <SoPhanLoai> → xem danh sách theo loại (1=Bào, 2=Tiềm năng, 3=Shark, 4=Tự chạy chỉ tiêu)\n\n"
+        "/xem <Từ khóa hoặc số loại>\n"
+        "Ví dụ:\n"
+        "/xem hiha123 → xem tài khoản\n"
+        "/xem 2 → xem loại 'Tiềm năng'\n\n"
         "🗑 **Xóa tài khoản:**\n"
         "/xoa <TenTaiKhoan>"
     )
@@ -64,7 +66,6 @@ async def nhap(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("❌ Phân loại chỉ được là 1, 2, 3 hoặc 4!")
         return
 
-    # 🔍 Kiểm tra trùng link hoặc tài khoản
     if os.path.exists(FILE_NAME):
         wb = load_workbook(FILE_NAME)
         ws = wb.active
@@ -77,7 +78,6 @@ async def nhap(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await update.message.reply_text(f"❌ Tài khoản '{tai_khoan}' đã tồn tại trong danh sách!")
                 return
 
-    # ✅ Nếu không trùng thì lưu
     save_to_excel(link_fb, tai_khoan, phan_loai)
     loai_text = PHAN_LOAI_LABELS.get(phan_loai, "Không xác định")
     await update.message.reply_text(f"✅ Đã lưu: {tai_khoan} - {loai_text}")
@@ -86,14 +86,14 @@ async def nhap(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def xem(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(context.args) < 1:
         await update.message.reply_text(
-            "❌ Vui lòng nhập tài khoản hoặc số phân loại để xem.\n"
+            "❌ Vui lòng nhập từ khóa cần tìm.\n"
             "Ví dụ:\n"
-            "/xem hiha123  → xem thông tin tài khoản\n"
-            "/xem 3        → xem danh sách loại Shark"
+            "/xem hiha123 → tìm tài khoản\n"
+            "/xem 2 → xem nhóm tiềm năng"
         )
         return
 
-    key = context.args[0].strip()
+    tu_khoa = " ".join(context.args).strip().lower()
 
     if not os.path.exists(FILE_NAME):
         await update.message.reply_text("❌ Chưa có dữ liệu nào trong ketqua.xlsx.")
@@ -102,35 +102,31 @@ async def xem(update: Update, context: ContextTypes.DEFAULT_TYPE):
     wb = load_workbook(FILE_NAME)
     ws = wb.active
 
-    # 👉 Nếu là số → xem theo phân loại
-    if key.isdigit():
-        loai = int(key)
-        if loai not in [1, 2, 3, 4]:
-            await update.message.reply_text("❌ Phân loại chỉ hợp lệ: 1, 2, 3 hoặc 4.")
-            return
+    # Nếu nhập số, coi như tìm theo phân loại
+    try:
+        so_loai = int(tu_khoa)
+    except ValueError:
+        so_loai = None
 
-        ds = [f"- {r[2]} | {r[1]}" for r in ws.iter_rows(min_row=2, values_only=True) if r[3] == loai]
-        loai_text = PHAN_LOAI_LABELS.get(loai, "Không xác định")
-        msg = f"⭐ Danh sách loại {loai_text}:\n" + "\n".join(ds) if ds else f"❌ Không có tài khoản nào thuộc loại {loai_text}."
-        await update.message.reply_text(msg)
-        return
-
-    # 👉 Nếu không phải số → tìm chính xác tài khoản
+    ket_qua = []
     for row in ws.iter_rows(min_row=2, values_only=True):
         thoi_gian, link, tk, pl = row
-        if tk.strip().lower() == key.lower():
-            loai_text = PHAN_LOAI_LABELS.get(pl, "Không xác định")
-            msg = (
-                f"🔍 **Thông tin tài khoản:**\n\n"
-                f"👤 Tài khoản: {tk}\n"
-                f"🔗 Link: {link}\n"
-                f"🏷 Phân loại: {loai_text}\n"
-                f"🕓 Thời gian nhập: {thoi_gian}"
-            )
-            await update.message.reply_text(msg)
-            return
+        loai_text = PHAN_LOAI_LABELS.get(pl, "")
 
-    await update.message.reply_text(f"❌ Không tìm thấy tài khoản '{key}' trong danh sách.")
+        if (
+            (so_loai is not None and pl == so_loai)
+            or tu_khoa in tk.lower()
+            or tu_khoa in loai_text.lower()
+        ):
+            ket_qua.append(
+                f"👤 {tk}\n🔗 {link}\n🏷 {loai_text}\n🕓 {thoi_gian}\n"
+            )
+
+    if not ket_qua:
+        await update.message.reply_text(f"❌ Không tìm thấy kết quả nào chứa '{tu_khoa}'.")
+    else:
+        msg = f"🔍 Kết quả tìm kiếm cho '{tu_khoa}':\n\n" + "\n".join(ket_qua)
+        await update.message.reply_text(msg)
 
 # /xoa
 async def xoa(update: Update, context: ContextTypes.DEFAULT_TYPE):
