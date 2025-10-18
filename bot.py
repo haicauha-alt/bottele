@@ -40,9 +40,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/nhap <LinkFB> <TenTaiKhoan> <PhanLoai>\n"
         "Ví dụ: /nhap https://facebook.com/kunz hiha123 3\n\n"
         "🔍 **Xem thông tin:**\n"
-        "/xem <TenTaiKhoan> → xem thông tin chi tiết 1 tài khoản\n"
-        "/xem <SoPhanLoai> → xem danh sách theo loại\n"
-        "1=Bào | 2=Tiềm năng | 3=Shark | 4=Tự chạy chỉ tiêu\n\n"
+        "/xem <TenTaiKhoan> → xem chi tiết 1 tài khoản\n"
+        "/xem <SoPhanLoai> → xem danh sách theo loại (1=Bào, 2=Tiềm năng, 3=Shark, 4=Tự chạy chỉ tiêu)\n\n"
         "🗑 **Xóa tài khoản:**\n"
         "/xoa <TenTaiKhoan>"
     )
@@ -83,18 +82,18 @@ async def nhap(update: Update, context: ContextTypes.DEFAULT_TYPE):
     loai_text = PHAN_LOAI_LABELS.get(phan_loai, "Không xác định")
     await update.message.reply_text(f"✅ Đã lưu: {tai_khoan} - {loai_text}")
 
-# /xem (theo tên tài khoản hoặc phân loại)
+# /xem
 async def xem(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(context.args) < 1:
         await update.message.reply_text(
             "❌ Vui lòng nhập tài khoản hoặc số phân loại để xem.\n"
             "Ví dụ:\n"
-            "/xem h123  → xem theo tài khoản\n"
-            "/xem 2     → xem theo phân loại 'Tiềm năng'"
+            "/xem hiha123  → xem thông tin tài khoản\n"
+            "/xem 3        → xem danh sách loại Shark"
         )
         return
 
-    tu_khoa = context.args[0].upper()
+    key = context.args[0].strip()
 
     if not os.path.exists(FILE_NAME):
         await update.message.reply_text("❌ Chưa có dữ liệu nào trong ketqua.xlsx.")
@@ -102,44 +101,36 @@ async def xem(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     wb = load_workbook(FILE_NAME)
     ws = wb.active
-    ket_qua = []
 
-    # Nếu nhập là số thì xem theo phân loại
-    if tu_khoa.isdigit():
-        loai = int(tu_khoa)
+    # 👉 Nếu là số → xem theo phân loại
+    if key.isdigit():
+        loai = int(key)
         if loai not in [1, 2, 3, 4]:
             await update.message.reply_text("❌ Phân loại chỉ hợp lệ: 1, 2, 3 hoặc 4.")
             return
 
-        for row in ws.iter_rows(min_row=2, values_only=True):
-            _, link, tk, pl = row
-            if pl == loai:
-                ket_qua.append(f"- {tk} | {link}")
-
+        ds = [f"- {r[2]} | {r[1]}" for r in ws.iter_rows(min_row=2, values_only=True) if r[3] == loai]
         loai_text = PHAN_LOAI_LABELS.get(loai, "Không xác định")
-        if ket_qua:
-            msg = f"⭐ Danh sách loại {loai_text}:\n" + "\n".join(ket_qua)
-        else:
-            msg = f"❌ Không có tài khoản nào thuộc loại {loai_text}."
+        msg = f"⭐ Danh sách loại {loai_text}:\n" + "\n".join(ds) if ds else f"❌ Không có tài khoản nào thuộc loại {loai_text}."
+        await update.message.reply_text(msg)
+        return
 
-    else:
-        # Tìm theo tên tài khoản
-        found = False
-        for row in ws.iter_rows(min_row=2, values_only=True):
-            _, link, tk, pl = row
-            if tu_khoa in str(tk).upper():
-                found = True
-                loai_text = PHAN_LOAI_LABELS.get(pl, "Không xác định")
-                msg = (
-                    f"🔍 **Thông tin tài khoản:**\n\n"
-                    f"👤 Tên tài khoản: {tk}\n"
-                    f"🔗 Link Facebook: {link}\n"
-                    f"🏷 Phân loại: {loai_text}"
-                )
-                await update.message.reply_text(msg)
+    # 👉 Nếu không phải số → tìm chính xác tài khoản
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        thoi_gian, link, tk, pl = row
+        if tk.strip().lower() == key.lower():
+            loai_text = PHAN_LOAI_LABELS.get(pl, "Không xác định")
+            msg = (
+                f"🔍 **Thông tin tài khoản:**\n\n"
+                f"👤 Tài khoản: {tk}\n"
+                f"🔗 Link: {link}\n"
+                f"🏷 Phân loại: {loai_text}\n"
+                f"🕓 Thời gian nhập: {thoi_gian}"
+            )
+            await update.message.reply_text(msg)
+            return
 
-        if not found:
-            await update.message.reply_text(f"❌ Không tìm thấy tài khoản nào chứa '{tu_khoa}'.")
+    await update.message.reply_text(f"❌ Không tìm thấy tài khoản '{key}' trong danh sách.")
 
 # /xoa
 async def xoa(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -154,9 +145,8 @@ async def xoa(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     wb = load_workbook(FILE_NAME)
     ws = wb.active
-
     rows = list(ws.iter_rows(min_row=2, values_only=True))
-    rows_giu = [r for r in rows if r[2] != tk_xoa]
+    rows_giu = [r for r in rows if r[2].strip().lower() != tk_xoa.strip().lower()]
     so_dong_xoa = len(rows) - len(rows_giu)
 
     if so_dong_xoa == 0:
@@ -167,7 +157,6 @@ async def xoa(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for row in rows_giu:
         ws.append(row)
     wb.save(FILE_NAME)
-
     await update.message.reply_text(f"🗑 Đã xóa toàn bộ dữ liệu của '{tk_xoa}' ({so_dong_xoa} dòng).")
 
 # Main
